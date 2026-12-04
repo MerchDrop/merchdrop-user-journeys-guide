@@ -13,11 +13,13 @@ import { Badge } from '@/components/ui/badge';
 import { useCart } from '@/context/CartContext';
 import { useCurrency } from '@/context/CurrencyContext';
 import { useAuth } from '@/context/AuthContext';
+import { supabase } from '@/integrations/supabase/client';
 import { callPayments, couponDiscount, hasPaystackKey, openPaystack, type Coupon } from '@/lib/payments';
 import { track } from '@vercel/analytics';
 import { useToast } from '@/hooks/use-toast';
 import { useShippingAxes, getShippingAxis } from '@/config/shipping';
 import { MapPin, Info } from 'lucide-react';
+import { PasswordInput } from '@/components/ui/password-input';
 
 export default function Checkout() {
   const navigate = useNavigate();
@@ -29,13 +31,18 @@ export default function Checkout() {
   const [currentStep, setCurrentStep] = useState(1);
   const [isProcessing, setIsProcessing] = useState(false);
   const [completedOrder, setCompletedOrder] = useState<{
-    orderId: string; orderNumber: string; viewToken: string; status: string; accountCreated: boolean;
+    orderId: string; orderNumber: string; viewToken: string; status: string; accountCreated: boolean; quotePending?: boolean;
   } | null>(null);
   const [selectedAxisId, setSelectedAxisId] = useState<string>('axis-1');
   const [couponInput, setCouponInput] = useState('');
   const [coupon, setCoupon] = useState<Coupon | null>(null);
   const [couponError, setCouponError] = useState('');
   const [checkingCoupon, setCheckingCoupon] = useState(false);
+  const [accountEmail, setAccountEmail] = useState(user?.email || '');
+  const [accountEmailEdited, setAccountEmailEdited] = useState(false);
+  const [accountMode, setAccountMode] = useState<'auto' | 'password'>('auto');
+  const [accountPassword, setAccountPassword] = useState('');
+  const [accountConfirmPassword, setAccountConfirmPassword] = useState('');
   const [formData, setFormData] = useState({
     email: user?.email || '',
     firstName: '',
@@ -60,8 +67,8 @@ export default function Checkout() {
   // Mirrors the server (process-payment); the server's amount is what gets charged.
   const couponApplies = coupon !== null && rawSubtotalNGN >= coupon.minSpend;
   const rawDiscountNGN = couponApplies ? couponDiscount(coupon, rawSubtotalNGN) : 0;
-  const rawTaxNGN = (rawSubtotalNGN - rawDiscountNGN) * 0.075;
-  const rawTotalNGN = rawSubtotalNGN - rawDiscountNGN + rawShippingNGN + rawTaxNGN;
+  const rawTaxNGN = Math.round((rawSubtotalNGN - rawDiscountNGN) * 0.075 * 100) / 100;
+  const rawTotalNGN = Math.round((rawSubtotalNGN - rawDiscountNGN + rawShippingNGN + rawTaxNGN) * 100) / 100;
 
   const applyCoupon = async () => {
     const code = couponInput.trim().toUpperCase();
@@ -96,15 +103,16 @@ export default function Checkout() {
     viewToken: string;
     status: string;
     accountCreated: boolean;
+    quotePending?: boolean;
   };
 
   // Confirms payment with the server. The Paystack webhook does the same, so this is only for
   // showing the confirmation page right away; if it fails, the order is still saved by the webhook.
-  const verifyPayment = async (reference: string) => {
+  const verifyPayment = async (reference: string, viewToken?: string) => {
     setIsProcessing(true);
     try {
-      const data = await callPayments<CompletedOrder>({ action: 'verify', reference });
-      setCompletedOrder(data);
+      const data = await callPayments<CompletedOrder>({ action: 'verify', reference, viewToken });
+      setCompletedOrder({ ...data, viewToken: data.viewToken ?? viewToken ?? '' });
       track('Purchase', { orderNumber: data.orderNumber, coupon: coupon?.code ?? 'none' });
       clearCart();
       setCurrentStep(3);
@@ -120,8 +128,92 @@ export default function Checkout() {
     }
   };
 
+  const handleContinueToPayment = async () => {
+    if (!formData.email || !formData.firstName || !formData.lastName || !formData.address) {
+      toast({
+        title: "Missing Information",
+        description: "Please fill in all required fields.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (formData.phone.replace(/\D/g, '').length < 10) {
+      toast({
+        title: "Phone number needed",
+        description: "Enter a phone number the delivery company can call.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const effectiveAccountEmail = (accountEmail || formData.email).trim().toLowerCase();
+    if (!user) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(effectiveAccountEmail)) {
+        toast({
+          title: "Valid account email required",
+          description: "Enter a valid email address for your MerchDrop account.",
+          variant: "destructive",
+        });
+        return;
+      }
+
+      if (accountMode === 'password') {
+        if (accountPassword.length < 6) {
+          toast({
+            title: "Password too short",
+            description: "Password must be at least 6 characters.",
+            variant: "destructive",
+          });
+          return;
+        }
+        if (accountPassword !== accountConfirmPassword) {
+          toast({
+            title: "Passwords don't match",
+            description: "Make sure both password fields match.",
+            variant: "destructive",
+          });
+          return;
+        }
+
+        setIsProcessing(true);
+        try {
+          const fullName = [formData.firstName, formData.lastName].filter(Boolean).join(' ').trim();
+          const { error: signUpError } = await supabase.auth.signUp({
+            email: effectiveAccountEmail,
+            password: accountPassword,
+            options: {
+              emailRedirectTo: `${window.location.origin}/email-confirmation`,
+              data: {
+                first_name: formData.firstName,
+                last_name: formData.lastName,
+                display_name: fullName || effectiveAccountEmail,
+                user_type: 'user',
+              },
+            },
+          });
+          if (signUpError) {
+            const msg = signUpError.message.toLowerCase().includes('already')
+              ? 'An account with this email already exists. Switch to Automatic account creation to link this order, or sign in first.'
+              : signUpError.message;
+            toast({ title: 'Could not create account', description: msg, variant: 'destructive' });
+            return;
+          }
+          toast({
+            title: 'Account created',
+            description: 'Check your email after checkout to verify your address.',
+          });
+        } finally {
+          setIsProcessing(false);
+        }
+      }
+    }
+
+    setCurrentStep(2);
+  };
+
   const handleStartPayment = async () => {
     const customerEmail = formData.email.trim();
+    const effectiveAccountEmail = (user?.email || accountEmail || customerEmail).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
       toast({ title: 'Email required', description: 'Enter a valid email address.', variant: 'destructive' });
       setCurrentStep(1);
@@ -131,34 +223,61 @@ export default function Checkout() {
     track('Begin payment', { items: items.length });
     setIsProcessing(true);
     try {
-      // 1. Server prices the cart and stores a Payment pending order.
-      const created = await callPayments<{ reference: string; amountKobo: number }>({
-          action: 'create',
-          couponCode: couponApplies ? coupon.code : undefined,
-          email: customerEmail,
-          shippingAxisId: selectedAxisId,
-          shippingAddress: { ...formData, email: customerEmail },
-          items: items.map((item) => ({
-            productId: item.id,
-            quantity: item.quantity,
-            size: item.size || null,
-            color: item.color || null,
-          })),
+      // 1. Server prices the cart and stores the order.
+      const created = await callPayments<{
+        quotePending?: boolean;
+        orderId: string;
+        orderNumber: string;
+        viewToken: string;
+        reference?: string;
+        amountKobo?: number;
+      }>({
+        action: 'create',
+        couponCode: couponApplies ? coupon.code : undefined,
+        email: customerEmail,
+        accountEmail: effectiveAccountEmail,
+        autoCreateAccount: user ? false : accountMode === 'auto',
+        shippingAxisId: selectedAxisId,
+        shippingAddress: { ...formData, email: customerEmail },
+        items: items.map((item) => ({
+          productId: item.id,
+          quantity: item.quantity,
+          size: item.size || null,
+          color: item.color || null,
+        })),
       });
+
+      if (created.quotePending) {
+        setCompletedOrder({
+          orderId: created.orderId,
+          orderNumber: created.orderNumber,
+          viewToken: created.viewToken,
+          status: 'quote_pending',
+          accountCreated: false,
+          quotePending: true,
+        });
+        clearCart();
+        setIsProcessing(false);
+        setCurrentStep(3);
+        return;
+      }
+
+      const reference = created.reference!;
+      const amountKobo = created.amountKobo!;
 
       // 2. Dev only: no Paystack key configured. The server refuses this unless ALLOW_TEST_PAYMENTS=true.
       if (!hasPaystackKey()) {
         toast({ title: 'Test checkout mode', description: 'No Paystack key set; simulating payment.' });
-        await verifyPayment(created.reference);
+        await verifyPayment(reference, created.viewToken);
         return;
       }
 
       // 3. Charge exactly what the server calculated.
       await openPaystack({
         email: customerEmail,
-        amountKobo: created.amountKobo,
-        reference: created.reference,
-        onSuccess: verifyPayment,
+        amountKobo,
+        reference,
+        onSuccess: (ref) => verifyPayment(ref, created.viewToken),
         onClose: () => {
           setIsProcessing(false);
           toast({ title: 'Payment cancelled', description: 'You can try again whenever you are ready.' });
@@ -225,16 +344,106 @@ export default function Checkout() {
                   
                   <div className="space-y-6">
                     <div>
-                      <Label htmlFor="email">Email Address</Label>
+                      <Label htmlFor="email">Shipping & Order Email Address</Label>
                       <Input 
                         id="email"
                         type="email"
                         value={formData.email}
-                        onChange={(e) => setFormData({...formData, email: e.target.value})}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setFormData({...formData, email: next});
+                          if (!accountEmailEdited) setAccountEmail(next);
+                        }}
                         placeholder="your@email.com"
                         autoComplete="email"
                       />
                     </div>
+
+                    {!user && (
+                      <div className="p-4 rounded-xl border bg-muted/30 space-y-4">
+                        <div>
+                          <Label className="text-base font-semibold">MerchDrop Account</Label>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            Track your orders and manage returns with your MerchDrop account.
+                          </p>
+                        </div>
+
+                        <div>
+                          <Label htmlFor="accountEmail">Account Email</Label>
+                          <Input
+                            id="accountEmail"
+                            type="email"
+                            value={accountEmail}
+                            onChange={(e) => {
+                              setAccountEmail(e.target.value);
+                              setAccountEmailEdited(true);
+                            }}
+                            placeholder="account@email.com"
+                            autoComplete="email"
+                          />
+                        </div>
+
+                        <div className="space-y-2">
+                          <label className="flex items-start gap-2.5 cursor-pointer text-sm">
+                            <input
+                              type="radio"
+                              name="accountMode"
+                              checked={accountMode === 'auto'}
+                              onChange={() => setAccountMode('auto')}
+                              className="mt-1 h-4 w-4 text-primary"
+                            />
+                            <span>
+                              <span className="font-medium block">Automatic account creation (recommended)</span>
+                              <span className="text-xs text-muted-foreground">
+                                We'll automatically create your account after payment and email a set-password link to{' '}
+                                <strong>{accountEmail || formData.email || 'your account email'}</strong>.
+                              </span>
+                            </span>
+                          </label>
+
+                          <label className="flex items-start gap-2.5 cursor-pointer text-sm">
+                            <input
+                              type="radio"
+                              name="accountMode"
+                              checked={accountMode === 'password'}
+                              onChange={() => setAccountMode('password')}
+                              className="mt-1 h-4 w-4 text-primary"
+                            />
+                            <span>
+                              <span className="font-medium block">Set a password right now</span>
+                              <span className="text-xs text-muted-foreground">
+                                Create your account with a password before paying.
+                              </span>
+                            </span>
+                          </label>
+                        </div>
+
+                        {accountMode === 'password' && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                            <div>
+                              <Label htmlFor="accountPassword">Password</Label>
+                              <PasswordInput
+                                id="accountPassword"
+                                value={accountPassword}
+                                onChange={(e) => setAccountPassword(e.target.value)}
+                                placeholder="Min. 6 characters"
+                                autoComplete="new-password"
+                              />
+                            </div>
+                            <div>
+                              <Label htmlFor="accountConfirmPassword">Confirm Password</Label>
+                              <PasswordInput
+                                id="accountConfirmPassword"
+                                value={accountConfirmPassword}
+                                onChange={(e) => setAccountConfirmPassword(e.target.value)}
+                                placeholder="Repeat password"
+                                autoComplete="new-password"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div>
                       <Label htmlFor="phone">Phone number</Label>
@@ -379,29 +588,12 @@ export default function Checkout() {
                     </div>
 
                     <Button 
-                      onClick={() => {
-                        if (!formData.email || !formData.firstName || !formData.lastName || !formData.address) {
-                          toast({
-                            title: "Missing Information",
-                            description: "Please fill in all required fields.",
-                            variant: "destructive",
-                          });
-                          return;
-                        }
-                        if (formData.phone.replace(/\D/g, '').length < 10) {
-                          toast({
-                            title: "Phone number needed",
-                            description: "Enter a phone number the delivery company can call.",
-                            variant: "destructive",
-                          });
-                          return;
-                        }
-                        setCurrentStep(2);
-                      }}
+                      onClick={handleContinueToPayment}
                       className="w-full"
                       size="lg"
+                      disabled={isProcessing}
                     >
-                      Continue to Payment
+                      {isProcessing ? 'Setting up…' : 'Continue to Payment'}
                     </Button>
                   </div>
                 </Card>
@@ -500,7 +692,11 @@ export default function Checkout() {
                         size="lg"
                         disabled={isProcessing}
                       >
-                        {isProcessing ? 'Processing...' : `Pay ${formatPrice(rawTotalNGN)}`}
+                        {isProcessing
+                          ? 'Processing...'
+                          : selectedAxis.isCustomQuote
+                            ? 'Submit Order for Shipping Quote'
+                            : `Pay ${formatPrice(rawTotalNGN)}`}
                       </Button>
                     </div>
                   </div>
@@ -518,9 +714,13 @@ export default function Checkout() {
                       <Check className="h-10 w-10 text-white" />
                     </div>
                     
-                    <h2 className="text-3xl font-bold mb-2">Thank you for your order!</h2>
+                    <h2 className="text-3xl font-bold mb-2">
+                      {completedOrder.quotePending ? 'Order received — awaiting shipping quote' : 'Thank you for your order!'}
+                    </h2>
                     <p className="text-muted-foreground mb-6">
-                      Payment received. We'll email you at <strong>{formData.email}</strong> as your order moves along.
+                      {completedOrder.quotePending
+                        ? <>We've saved your order and will email <strong>{formData.email}</strong> with your custom shipping fee and payment link shortly.</>
+                        : <>Payment received. We'll email you at <strong>{formData.email}</strong> as your order moves along.</>}
                     </p>
 
                     <div className="bg-muted/50 rounded-lg p-4 mb-6">
@@ -528,20 +728,20 @@ export default function Checkout() {
                       <p className="font-semibold text-lg">{completedOrder.orderNumber}</p>
                     </div>
 
-                    {!user && (
+                    {!user && !completedOrder.quotePending && (
                       <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 mb-6 text-left">
                         {completedOrder.accountCreated ? (
                           <>
                             <p className="font-semibold">We've created an account for you</p>
                             <p className="text-sm text-muted-foreground mt-1">
-                              Check your email for a link to set your password. You'll be able to track this and future orders under Orders.
+                              Check <strong>{accountEmail || formData.email}</strong> for a link to set your password. You'll be able to track this and future orders under Orders.
                             </p>
                           </>
                         ) : (
                           <>
-                            <p className="font-semibold">This order has been added to your account</p>
+                            <p className="font-semibold">This order has been linked to your email</p>
                             <p className="text-sm text-muted-foreground mt-1">
-                              <Link to="/user-auth" className="underline">Sign in</Link> to track it under Orders.
+                              <Link to="/user-auth" className="underline">Sign in</Link> with <strong>{accountEmail || formData.email}</strong> to track it under Orders.
                             </p>
                           </>
                         )}

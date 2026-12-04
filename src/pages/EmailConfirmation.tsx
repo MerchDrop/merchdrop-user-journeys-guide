@@ -1,29 +1,109 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Card, CardContent } from '@/components/ui/card';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { CheckCircle, ArrowRight, Sparkles, Shield, Palette, ShoppingBag, Clock } from 'lucide-react';
+import { CheckCircle, ArrowRight, Sparkles, Shield, Palette, ShoppingBag, Clock, AlertCircle } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { supabase } from '@/integrations/supabase/client';
 
 const EmailConfirmation = () => {
   const [userRole, setUserRole] = useState<'artist' | 'designer' | 'user'>('user');
   const [isSignedIn, setIsSignedIn] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
   useEffect(() => {
-    // Determine user role from URL params or default to 'user'
+    let active = true;
     const role = searchParams.get('role') as 'artist' | 'designer' | 'user' | null;
     if (role && ['artist', 'designer', 'user'].includes(role)) {
       setUserRole(role);
     }
 
-    // Check if user is signed in
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setIsSignedIn(!!session);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const errDesc = searchParams.get('error_description') || hashParams.get('error_description');
+    if (errDesc) {
+      setVerificationError(errDesc);
+      setChecking(false);
+      return;
+    }
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      if (session) {
+        setIsSignedIn(true);
+        setChecking(false);
+      }
     });
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!active) return;
+      if (session) {
+        setIsSignedIn(true);
+        setChecking(false);
+        return;
+      }
+      // Give Supabase PKCE/hash exchange a moment to complete; if still no session and no token params, show prompt.
+      setTimeout(async () => {
+        if (!active) return;
+        const { data: { session: s } } = await supabase.auth.getSession();
+        if (!active) return;
+        if (s) {
+          setIsSignedIn(true);
+        } else if (!searchParams.get('code') && !hashParams.get('access_token')) {
+          setVerificationError('No active verification session found. Please click the confirmation link from your email or sign in.');
+        }
+        setChecking(false);
+      }, 1500);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, [searchParams]);
+
+  if (checking) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Header />
+        <div className="container mx-auto px-4 py-20 flex flex-col items-center gap-3">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary" />
+          <p className="text-sm text-muted-foreground">Confirming your email…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (verificationError && !isSignedIn) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Header />
+        <div className="container mx-auto px-4 py-16 max-w-md">
+          <Card>
+            <CardHeader className="text-center">
+              <div className="flex justify-center mb-3">
+                <div className="rounded-full bg-destructive/10 p-3">
+                  <AlertCircle className="h-8 w-8 text-destructive" />
+                </div>
+              </div>
+              <CardTitle>Email verification incomplete</CardTitle>
+              <CardDescription>{verificationError}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Button asChild className="w-full">
+                <Link to="/user-auth">Sign In</Link>
+              </Button>
+              <Button asChild variant="outline" className="w-full">
+                <Link to="/">Return Home</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">

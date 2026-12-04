@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ORDER_FLOW } from '@/lib/orderStatus';
+import React from 'react';
+import { ORDER_FLOW, orderStatusLabel, orderStatusTone } from '@/lib/orderStatus';
 import {
   Dialog,
   DialogContent,
@@ -80,28 +80,42 @@ export function OrderDetailsDialog({ order, open, onOpenChange, onStatusUpdate }
 
   const getStatusColor = (status: string) => {
     switch (status) {
+      case 'payment_pending':
       case 'pending': return 'text-yellow-600 bg-yellow-50 border-yellow-200';
-      case 'processing': return 'text-blue-600 bg-blue-50 border-blue-200';
+      case 'quote_pending': return 'text-amber-600 bg-amber-50 border-amber-200';
+      case 'payment_received':
+      case 'processing':
+      case 'ready_for_pickup': return 'text-blue-600 bg-blue-50 border-blue-200';
+      case 'assigned_to_carrier':
+      case 'picked_up':
       case 'on_the_way': return 'text-purple-600 bg-purple-50 border-purple-200';
-      case 'delivered': return 'text-green-600 bg-green-50 border-green-200';
-      case 'cancelled': return 'text-red-600 bg-red-50 border-red-200';
-      default: return 'text-gray-600 bg-gray-50 border-gray-200';
+      case 'delivered':
+      case 'completed': return 'text-green-600 bg-green-50 border-green-200';
+      case 'cancelled':
+      case 'payment_failed': return 'text-red-600 bg-red-50 border-red-200';
+      default: return orderStatusTone(status);
     }
   };
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case 'pending': return <Clock className="h-4 w-4" />;
-      case 'processing': return <Package className="h-4 w-4" />;
+      case 'payment_received':
+      case 'processing':
+      case 'ready_for_pickup': return <Package className="h-4 w-4" />;
+      case 'assigned_to_carrier':
+      case 'picked_up':
       case 'on_the_way': return <Truck className="h-4 w-4" />;
-      case 'delivered': return <CheckCircle2 className="h-4 w-4" />;
-      case 'cancelled': return <AlertCircle className="h-4 w-4" />;
+      case 'delivered':
+      case 'completed': return <CheckCircle2 className="h-4 w-4" />;
+      case 'cancelled':
+      case 'payment_failed': return <AlertCircle className="h-4 w-4" />;
       default: return <Clock className="h-4 w-4" />;
     }
   };
 
   const getPaymentStatusVariant = (status: string) => {
     switch (status) {
+      case 'paid':
       case 'completed': return 'default';
       case 'pending': return 'secondary';
       case 'failed': return 'destructive';
@@ -119,23 +133,23 @@ export function OrderDetailsDialog({ order, open, onOpenChange, onStatusUpdate }
   };
 
   const handlePrintOrder = () => {
-    // TODO: Implement print functionality
-    toast({
-      title: "Print",
-      description: "Print functionality not implemented yet",
-    });
+    window.print();
   };
 
   const handleContactCustomer = () => {
-    // TODO: Open email client or contact modal
-    toast({
-      title: "Contact Customer",
-      description: "Contact functionality not implemented yet",
-    });
+    if (!order.customer_email) {
+      toast({
+        title: "Customer email hidden",
+        description: "Customer contact details are only visible to platform admins.",
+      });
+      return;
+    }
+    window.location.href = `mailto:${order.customer_email}?subject=${encodeURIComponent(`Regarding Order ${order.order_number}`)}`;
   };
 
   const getOrderProgress = () => {
     const currentIndex = ORDER_FLOW.indexOf(order.status);
+    if (currentIndex < 0) return 0;
     return ((currentIndex + 1) / ORDER_FLOW.length) * 100;
   };
 
@@ -173,7 +187,7 @@ export function OrderDetailsDialog({ order, open, onOpenChange, onStatusUpdate }
               <h3 className="text-lg font-semibold">Order Progress</h3>
               <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full border text-sm font-medium ${getStatusColor(order.status)}`}>
                 {getStatusIcon(order.status)}
-                {order.status.charAt(0).toUpperCase() + order.status.slice(1)}
+                {orderStatusLabel(order.status)}
               </div>
             </div>
             
@@ -235,8 +249,8 @@ export function OrderDetailsDialog({ order, open, onOpenChange, onStatusUpdate }
                     <p className="font-semibold">{order.quantity}</p>
                   </div>
                   <div>
-                    <Label className="text-xs font-medium text-muted-foreground">Unit Price</Label>
-                    <p className="font-semibold">{formatPrice(order.total_amount / order.quantity)}</p>
+                    <Label className="text-xs font-medium text-muted-foreground">Order Total</Label>
+                    <p className="font-semibold">{formatPrice(order.total_amount)}</p>
                   </div>
                 </div>
               </div>

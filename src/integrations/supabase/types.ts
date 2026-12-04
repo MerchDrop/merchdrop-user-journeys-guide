@@ -467,10 +467,13 @@ export type Database = {
       }
       orders: {
         Row: {
+          account_email: string | null
+          auto_create_account: boolean
           billing_address: Json | null
           carrier_name: string | null
           completed_at: string | null
           coupon_code: string | null
+          coupon_redeemed_at: string | null
           created_at: string
           currency: string | null
           customer_email: string | null
@@ -491,6 +494,7 @@ export type Database = {
           shipping_address: Json
           shipping_cost: number | null
           status: string | null
+          stock_decremented_at: string | null
           subtotal: number
           tax_amount: number | null
           total_amount: number
@@ -500,10 +504,13 @@ export type Database = {
           view_token: string
         }
         Insert: {
+          account_email?: string | null
+          auto_create_account?: boolean
           billing_address?: Json | null
           carrier_name?: string | null
           completed_at?: string | null
           coupon_code?: string | null
+          coupon_redeemed_at?: string | null
           created_at?: string
           currency?: string | null
           customer_email?: string | null
@@ -524,6 +531,7 @@ export type Database = {
           shipping_address: Json
           shipping_cost?: number | null
           status?: string | null
+          stock_decremented_at?: string | null
           subtotal: number
           tax_amount?: number | null
           total_amount: number
@@ -533,10 +541,13 @@ export type Database = {
           view_token?: string
         }
         Update: {
+          account_email?: string | null
+          auto_create_account?: boolean
           billing_address?: Json | null
           carrier_name?: string | null
           completed_at?: string | null
           coupon_code?: string | null
+          coupon_redeemed_at?: string | null
           created_at?: string
           currency?: string | null
           customer_email?: string | null
@@ -557,6 +568,7 @@ export type Database = {
           shipping_address?: Json
           shipping_cost?: number | null
           status?: string | null
+          stock_decremented_at?: string | null
           subtotal?: number
           tax_amount?: number | null
           total_amount?: number
@@ -1166,6 +1178,7 @@ export type Database = {
         Returns: undefined
       }
       generate_product_slug: { Args: { title: string }; Returns: string }
+      get_admin_payouts: { Args: never; Returns: Json }
       get_order_details: {
         Args: { p_order_id: string; p_token?: string }
         Returns: Json
@@ -1192,6 +1205,10 @@ export type Database = {
       is_artist: { Args: never; Returns: boolean }
       is_designer: { Args: never; Returns: boolean }
       is_super_admin: { Args: never; Returns: boolean }
+      process_artist_payout: {
+        Args: { p_payout_id: string; p_reference?: string; p_status: string }
+        Returns: Json
+      }
       redeem_coupon: { Args: { p_code: string }; Returns: boolean }
       reject_role_request: {
         Args: {
@@ -1204,6 +1221,10 @@ export type Database = {
       }
       repair_missing_artist_profiles: { Args: never; Returns: Json }
       repair_missing_designer_roles: { Args: never; Returns: Json }
+      request_artist_payout: {
+        Args: { p_amount: number; p_payment_method: string }
+        Returns: Database["public"]["Tables"]["payouts"]["Row"]
+      }
       request_return: {
         Args: { p_order_id: string; p_reason: string; p_token: string }
         Returns: string

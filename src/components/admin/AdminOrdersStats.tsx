@@ -52,7 +52,11 @@ export function AdminOrdersStats() {
     },
     {
       title: 'Total Revenue',
-      value: formatPrice(orders.reduce((sum, order) => sum + Number(order.total_amount || 0), 0)),
+      value: formatPrice(
+        orders
+          .filter(o => o.payment_status === 'paid' && !['cancelled', 'refunded'].includes(o.status ?? ''))
+          .reduce((sum, order) => sum + Number(order.total_amount || 0), 0)
+      ),
       icon: DollarSign,
       color: 'text-emerald-600'
     }

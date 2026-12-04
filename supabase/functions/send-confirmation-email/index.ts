@@ -110,8 +110,9 @@ const handler = async (req: Request): Promise<Response> => {
         break;
     }
 
+    const fromAddress = Deno.env.get("ORDER_EMAIL_FROM") || "MerchDrop <noreply@merchdrop.live>";
     const { error } = await resend.emails.send({
-      from: "Merchdrop Team <onboarding@resend.dev>",
+      from: fromAddress,
       to: [email],
       subject,
       html: emailHtml,

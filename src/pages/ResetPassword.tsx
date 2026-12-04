@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Label } from '@/components/ui/label';
 import { Header } from '@/components/layout/Header';
-import { Lock, ArrowLeft, CheckCircle } from 'lucide-react';
+import { Lock, ArrowLeft, CheckCircle, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -15,22 +15,61 @@ export default function ResetPassword() {
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [hasValidSession, setHasValidSession] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   useEffect(() => {
-    // Check if user has a valid session from the reset link
-    const checkSession = async () => {
+    let active = true;
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const queryParams = new URLSearchParams(window.location.search);
+    const urlError = queryParams.get('error_description') || hashParams.get('error_description');
+
+    if (urlError) {
+      setLinkError(urlError);
+      setCheckingSession(false);
+      return;
+    }
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (session && (event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
+        setHasValidSession(true);
+        setCheckingSession(false);
+        setLinkError(null);
+      }
+    });
+
+    // Allow time for PKCE code exchange or hash token processing before marking link invalid.
+    const checkInitial = async () => {
       const { data: { session } } = await supabase.auth.getSession();
+      if (!active) return;
       if (session) {
         setHasValidSession(true);
-      } else {
-        toast.error('Invalid or expired reset link. Please request a new one.');
-        setTimeout(() => navigate('/forgot-password'), 3000);
+        setCheckingSession(false);
+        return;
       }
+
+      setTimeout(async () => {
+        if (!active) return;
+        const { data: { session: retrySession } } = await supabase.auth.getSession();
+        if (!active) return;
+        if (retrySession) {
+          setHasValidSession(true);
+        } else {
+          setLinkError('Invalid or expired password link. Please request a new one.');
+        }
+        setCheckingSession(false);
+      }, 2200);
     };
 
-    checkSession();
-  }, [navigate]);
+    checkInitial();
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,18 +87,16 @@ export default function ResetPassword() {
     setIsLoading(true);
 
     try {
-      const { error } = await supabase.auth.updateUser({
-        password: password
-      });
+      const { error } = await supabase.auth.updateUser({ password });
 
       if (error) {
         toast.error(error.message);
       } else {
         setIsSuccess(true);
-        toast.success('Password updated successfully!');
-        setTimeout(() => navigate('/auth'), 2000);
+        toast.success('Password saved! You are signed in.');
+        setTimeout(() => navigate('/orders'), 1500);
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error('Password update error:', error);
       toast.error('An error occurred. Please try again.');
     } finally {
@@ -67,10 +104,40 @@ export default function ResetPassword() {
     }
   };
 
-  if (!hasValidSession) {
+  if (checkingSession) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center gap-3">
+        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary"></div>
+        <p className="text-sm text-muted-foreground">Verifying your link…</p>
+      </div>
+    );
+  }
+
+  if (linkError || !hasValidSession) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Header />
+        <div className="container mx-auto px-4 py-12 max-w-md">
+          <Card>
+            <CardHeader className="text-center">
+              <div className="flex justify-center mb-3">
+                <div className="rounded-full bg-destructive/10 p-3">
+                  <AlertCircle className="h-8 w-8 text-destructive" />
+                </div>
+              </div>
+              <CardTitle>Link expired or invalid</CardTitle>
+              <CardDescription>{linkError ?? 'Please request a new password link.'}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <Button asChild className="w-full">
+                <Link to="/forgot-password">Request a new link</Link>
+              </Button>
+              <Button asChild variant="outline" className="w-full">
+                <Link to="/user-auth">Back to Sign In</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     );
   }
@@ -88,14 +155,14 @@ export default function ResetPassword() {
                     <CheckCircle className="h-8 w-8 text-green-600" />
                   </div>
                 </div>
-                <CardTitle className="text-2xl">Password Reset Successful!</CardTitle>
+                <CardTitle className="text-2xl">Password Saved!</CardTitle>
                 <CardDescription>
-                  Your password has been updated. Redirecting to sign in...
+                  Your password is set and you're signed in. Taking you to your orders…
                 </CardDescription>
               </CardHeader>
               <CardContent>
                 <Button asChild className="w-full">
-                  <Link to="/auth">Go to Sign In</Link>
+                  <Link to="/orders">View My Orders</Link>
                 </Button>
               </CardContent>
             </Card>
@@ -121,9 +188,9 @@ export default function ResetPassword() {
         <div className="max-w-md mx-auto">
           <Card>
             <CardHeader className="text-center">
-              <CardTitle className="text-2xl">Reset Your Password</CardTitle>
+              <CardTitle className="text-2xl">Set Your Password</CardTitle>
               <CardDescription>
-                Enter your new password below
+                Choose a password for your MerchDrop account
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -169,7 +236,7 @@ export default function ResetPassword() {
                   {isLoading ? (
                     <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
                   ) : (
-                    'Reset Password'
+                    'Save Password'
                   )}
                 </Button>
               </form>

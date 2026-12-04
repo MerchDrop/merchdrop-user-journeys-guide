@@ -13,10 +13,11 @@ describe('order statuses', () => {
     const sharedLabels = shared.slice(shared.indexOf('STATUS_LABELS'), shared.indexOf('};'));
     expect([...sharedLabels.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]).sort()).toEqual(statuses);
 
-    const migration = read('supabase/migrations/20261122000000_orders_fulfillment.sql');
+    const migration = read('supabase/migrations/20261204000000_backend_hardening.sql');
     const check = migration.slice(migration.indexOf('ADD CONSTRAINT orders_status_check'));
     const inCheck = [...check.slice(0, check.indexOf('));')).matchAll(/'(\w+)'/g)].map((m) => m[1]).sort();
     expect(inCheck).toEqual(statuses);
+    expect(statuses).toContain('quote_pending');
 
     const flowSrc = shared.slice(shared.indexOf('export const FLOW'), shared.indexOf('];', shared.indexOf('export const FLOW')));
     expect([...flowSrc.matchAll(/"(\w+)"/g)].map((m) => m[1])).toEqual(ORDER_FLOW);

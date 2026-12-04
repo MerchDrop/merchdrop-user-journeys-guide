@@ -80,6 +80,7 @@ export default function AdminShippingOverview() {
   const [customQuoteFee, setCustomQuoteFee] = useState<number>(5000);
   const [quoteNotes, setQuoteNotes] = useState('');
   const [isQuoteDialogOpen, setIsQuoteDialogOpen] = useState(false);
+  const [sendingQuote, setSendingQuote] = useState(false);
 
   // Fetch Orders from Supabase
   useEffect(() => {
@@ -209,28 +210,40 @@ export default function AdminShippingOverview() {
     });
   };
 
-  const handleSendCustomQuote = () => {
+  const handleSendCustomQuote = async () => {
     if (!selectedOrderForQuote) return;
-    // Update local order list
-    const updatedOrders = orders.map((ord) => {
-      if (ord.id === selectedOrderForQuote.id) {
-        return {
-          ...ord,
-          shipping_fee: customQuoteFee,
-          quote_sent: true,
-          shipping_notes: quoteNotes,
-          status: 'quote_sent',
-        };
+    setSendingQuote(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('update-order-status', {
+        body: {
+          action: 'send_quote',
+          orderId: selectedOrderForQuote.id,
+          shippingFeeNGN: Number(customQuoteFee),
+          quoteNotes,
+        },
+      });
+      if (error || data?.error) {
+        let message = data?.error;
+        try { message ??= (await (error as any)?.context?.json?.())?.error; } catch { /* ignore */ }
+        throw new Error(message || 'Failed to send shipping quote');
       }
-      return ord;
-    });
-    setOrders(updatedOrders);
-    setIsQuoteDialogOpen(false);
-    setSelectedOrderForQuote(null);
-    toast({
-      title: 'Quote Sent & Notification Dispatched',
-      description: `Shipping fee of ₦${customQuoteFee.toLocaleString()} sent to ${selectedOrderForQuote.customer_email || 'customer'}.`,
-    });
+      await fetchOrders();
+      setIsQuoteDialogOpen(false);
+      setSelectedOrderForQuote(null);
+      setQuoteNotes('');
+      toast({
+        title: 'Quote Sent & Notification Dispatched',
+        description: `Shipping fee of ₦${Number(customQuoteFee).toLocaleString()} saved and emailed to ${selectedOrderForQuote.customer_email || 'customer'}.`,
+      });
+    } catch (err) {
+      toast({
+        title: 'Failed to send quote',
+        description: err instanceof Error ? err.message : 'Could not dispatch shipping quote.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSendingQuote(false);
+    }
   };
 
   // Filtered Orders
@@ -253,6 +266,7 @@ export default function AdminShippingOverview() {
   const customQuoteOrders = orders.filter((order) => {
     const shippingAddr = order.shipping_address || order.shippingAddress || {};
     return (
+      order.status === 'quote_pending' ||
       shippingAddr.isCustomQuote ||
       shippingAddr.shippingAxis === 'Other Locations' ||
       order.shippingAxis === 'Other Locations'
@@ -614,6 +628,8 @@ export default function AdminShippingOverview() {
                     ) : (
                       customQuoteOrders.map((ord) => {
                         const addr = ord.shipping_address || ord.shippingAddress || {};
+                        const quoteSent = Boolean(addr.quoteSentAt || (ord.status && ord.status !== 'quote_pending'));
+                        const quotedFee = Number(ord.shipping_cost ?? addr.shippingFeeNGN ?? 0);
                         return (
                           <tr key={ord.id} className="hover:bg-muted/10 transition-colors">
                             <td className="py-4 px-4 font-mono font-bold text-primary">
@@ -629,10 +645,10 @@ export default function AdminShippingOverview() {
                               {addr.address}, {addr.city}, {addr.state}
                             </td>
                             <td className="py-4 px-4">
-                              {ord.quote_sent ? (
+                              {quoteSent ? (
                                 <Badge variant="default" className="bg-green-600">
                                   <CheckCircle className="h-3 w-3 mr-1" />
-                                  Quote Sent (₦{ord.shipping_fee?.toLocaleString()})
+                                  Quote Sent (₦{quotedFee.toLocaleString()})
                                 </Badge>
                               ) : (
                                 <Badge variant="outline" className="text-amber-600 border-amber-600">
@@ -644,14 +660,17 @@ export default function AdminShippingOverview() {
                             <td className="py-4 px-4 text-right">
                               <Button
                                 size="sm"
-                                variant={ord.quote_sent ? 'outline' : 'default'}
+                                variant={quoteSent ? 'outline' : 'default'}
+                                disabled={ord.payment_status === 'paid'}
                                 onClick={() => {
                                   setSelectedOrderForQuote(ord);
+                                  setCustomQuoteFee(quotedFee || 5000);
+                                  setQuoteNotes(addr.quoteNotes || '');
                                   setIsQuoteDialogOpen(true);
                                 }}
                               >
                                 <Send className="h-3.5 w-3.5 mr-1.5" />
-                                {ord.quote_sent ? 'Update Quote' : 'Calculate & Send Quote'}
+                                {ord.payment_status === 'paid' ? 'Paid' : quoteSent ? 'Update Quote' : 'Calculate & Send Quote'}
                               </Button>
                             </td>
                           </tr>
@@ -848,11 +867,11 @@ export default function AdminShippingOverview() {
           )}
 
           <DialogFooter className="px-6 py-4">
-            <Button variant="outline" onClick={() => setIsQuoteDialogOpen(false)}>
+            <Button variant="outline" onClick={() => setIsQuoteDialogOpen(false)} disabled={sendingQuote}>
               Cancel
             </Button>
-            <Button onClick={handleSendCustomQuote}>
-              <Send className="h-4 w-4 mr-2" /> Send Quote & Notify
+            <Button onClick={handleSendCustomQuote} disabled={sendingQuote}>
+              <Send className="h-4 w-4 mr-2" /> {sendingQuote ? 'Sending…' : 'Send Quote & Notify'}
             </Button>
           </DialogFooter>
         </DialogContent>

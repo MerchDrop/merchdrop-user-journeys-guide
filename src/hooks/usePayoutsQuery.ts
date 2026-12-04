@@ -37,23 +37,13 @@ async function requestPayout(input: {
   amount: number;
   paymentMethod: string;
 }): Promise<Payout> {
-  const processingFee = Math.round(input.amount * 0.025 * 100) / 100;
-
-  const { data, error } = await supabase
-    .from('payouts')
-    .insert({
-      artist_id: input.artistId,
-      amount: input.amount,
-      net_amount: input.amount - processingFee,
-      processing_fee: processingFee,
-      payment_method: input.paymentMethod,
-      status: 'pending',
-    })
-    .select()
-    .single();
+  const { data, error } = await supabase.rpc('request_artist_payout', {
+    p_amount: input.amount,
+    p_payment_method: input.paymentMethod,
+  });
 
   if (error) throw error;
-  return data;
+  return data as Payout;
 }
 
 async function cancelPayout(payoutId: string): Promise<void> {

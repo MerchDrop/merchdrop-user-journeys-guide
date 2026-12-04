@@ -1,27 +1,46 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Shield, ArrowLeft } from 'lucide-react';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { PasswordInput } from '@/components/ui/password-input';
+import { Shield, ArrowLeft, LogOut, AlertTriangle } from 'lucide-react';
 import SEOHelmet from '@/components/SEO/SEOHelmet';
+import { useAuth } from '@/context/AuthContext';
 
 export default function AdminAuth() {
   const navigate = useNavigate();
+  const { user, isAdmin, isSuperAdmin, loading, signIn, signOut } = useAuth();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleEnterAdmin = () => {
-    navigate('/admin');
+  useEffect(() => {
+    if (!loading && user && (isAdmin || isSuperAdmin)) {
+      navigate('/admin', { replace: true });
+    }
+  }, [user, isAdmin, isSuperAdmin, loading, navigate]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      await signIn({ email: email.trim(), password });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <>
-      <SEOHelmet 
+      <SEOHelmet
         title="Admin Login - Secure Access"
         description="Secure admin login portal for platform administrators."
       />
-      
+
       <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/30 flex items-center justify-center p-4">
         <div className="w-full max-w-md">
-          {/* Back to main site */}
           <div className="mb-6">
             <Link to="/">
               <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
@@ -41,35 +60,66 @@ export default function AdminAuth() {
               <div>
                 <CardTitle className="text-2xl font-bold">Admin Portal</CardTitle>
                 <CardDescription className="text-muted-foreground">
-                  Secure access for administrators only
+                  Sign in with an administrator account
                 </CardDescription>
               </div>
             </CardHeader>
-            
-            <CardContent>
-              <div className="text-center space-y-4">
-                <p className="text-sm text-muted-foreground mb-6">
-                  Click below to enter the admin portal
-                </p>
-                
-                <Button
-                  onClick={handleEnterAdmin}
-                  className="w-full h-11 text-base font-medium"
-                >
-                  <Shield className="w-4 h-4 mr-2" />
-                  Enter Admin Portal
-                </Button>
-              </div>
 
-              <div className="mt-6 pt-4 border-t border-border">
-                <p className="text-sm text-muted-foreground text-center">
-                  Admin access is currently unrestricted for development
-                </p>
-              </div>
+            <CardContent>
+              {user && !loading && !isAdmin && !isSuperAdmin ? (
+                <div className="space-y-4 text-center">
+                  <div className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-left text-sm">
+                    <AlertTriangle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-medium">Access denied</p>
+                      <p className="text-muted-foreground">
+                        Signed in as <strong>{user.email}</strong>, which does not have administrator privileges.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => signOut()}
+                  >
+                    <LogOut className="w-4 h-4 mr-2" />
+                    Sign Out & Switch Account
+                  </Button>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="admin-email">Email</Label>
+                    <Input
+                      id="admin-email"
+                      type="email"
+                      autoComplete="email"
+                      placeholder="admin@merchdrop.live"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="admin-password">Password</Label>
+                    <PasswordInput
+                      id="admin-password"
+                      autoComplete="current-password"
+                      placeholder="Enter your password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" className="w-full h-11" disabled={submitting || loading}>
+                    <Shield className="w-4 h-4 mr-2" />
+                    {submitting ? 'Signing in…' : 'Sign In to Admin Portal'}
+                  </Button>
+                </form>
+              )}
             </CardContent>
           </Card>
 
-          {/* Security notice */}
           <div className="mt-4 text-center">
             <p className="text-xs text-muted-foreground">
               All admin activities are monitored and logged for security purposes.

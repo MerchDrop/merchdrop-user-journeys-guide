@@ -126,61 +126,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // User setup function using secure RPC
-  const setupUserProfile = async (userId: string, userType: 'user' | 'artist' | 'designer' = 'user') => {
-    try {
-      const { error: rpcError } = await supabase.rpc(
-        'setup_user_profile',
-        {
-          _display_name: null,
-          _user_type: userType
-        }
-      );
-
-      if (rpcError) {
-        if (rpcError.code === 'P0001' || rpcError.message?.includes('not authenticated')) {
-          return await manualUserSetup(userId);
-        }
-        return false;
-      }
-
-      return true;
-    } catch {
-      return await manualUserSetup(userId);
-    }
-  };
-
-  // Fallback manual setup — always inserts 'user' role; artist/designer go through approval flow
-  const manualUserSetup = async (userId: string) => {
-    try {
-      const { data: { user: currentUser } } = await supabase.auth.getUser();
-      if (!currentUser) return false;
-
-      await supabase
-        .from('profiles')
-        .upsert({
-          id: userId,
-          email: currentUser.email,
-          display_name: currentUser.email
-        });
-
-      const { data: existingRoles } = await supabase
-        .from('user_roles')
-        .select('role')
-        .eq('user_id', userId);
-
-      if (!existingRoles || existingRoles.length === 0) {
-        await supabase
-          .from('user_roles')
-          .insert({ user_id: userId, role: 'user' });
-      }
-
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
   // Load user data
   const loadUserData = async (userId: string) => {
     try {
@@ -198,71 +143,60 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  // Auth state listener — onAuthStateChange always fires INITIAL_SESSION on mount,
-  // so getSession() is not needed and would create a duplicate setup race.
+  // Auth state listener — onAuthStateChange fires INITIAL_SESSION on mount.
+  // Profiles and roles are provisioned server-side by the handle_new_user() DB trigger.
   useEffect(() => {
     let isMounted = true;
-    let isSetupInProgress = false;
-    let isSetupComplete = false;
+    let loadedForUserId: string | null = null;
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, session) => {
         if (!isMounted) return;
 
         if (event === 'SIGNED_OUT') {
+          loadedForUserId = null;
           setSession(null);
           setUser(null);
           setProfile(null);
           setUserRoles([]);
           setIsSuperAdmin(false);
           setLoading(false);
-          isSetupInProgress = false;
-          isSetupComplete = false;
           return;
         }
 
-        if (event === 'TOKEN_REFRESHED') {
+        if (event === 'TOKEN_REFRESHED' || event === 'PASSWORD_RECOVERY') {
           setSession(session);
           setUser(session?.user ?? null);
           setLoading(false);
           return;
         }
 
-        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
+        if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED') {
           setSession(session);
           setUser(session?.user ?? null);
 
-          if (session?.user && !isSetupInProgress && !isSetupComplete) {
-            isSetupInProgress = true;
-
-            // Defer to avoid Supabase auth state deadlock
-            setTimeout(async () => {
-              if (!isMounted || !session?.user) {
-                isSetupInProgress = false;
-                return;
-              }
-
-              try {
-                if (!isSetupComplete) {
-                  const userType = session.user.user_metadata?.user_type || 'user';
-                  await setupUserProfile(session.user.id, userType);
+          if (session?.user) {
+            const shouldLoad = event === 'USER_UPDATED' || loadedForUserId !== session.user.id;
+            if (shouldLoad) {
+              loadedForUserId = session.user.id;
+              // Defer outside Supabase auth callback to avoid client lock contention
+              queueMicrotask(async () => {
+                if (!isMounted) return;
+                try {
+                  await loadUserData(session.user.id);
+                } finally {
+                  if (isMounted) setLoading(false);
                 }
-
-                await loadUserData(session.user.id);
-                isSetupComplete = true;
-              } finally {
-                if (isMounted) {
-                  setLoading(false);
-                  isSetupInProgress = false;
-                }
-              }
-            }, 100);
-          } else if (!session?.user) {
+              });
+            } else {
+              setLoading(false);
+            }
+          } else {
+            loadedForUserId = null;
             setProfile(null);
             setUserRoles([]);
+            setIsSuperAdmin(false);
             setLoading(false);
-            isSetupInProgress = false;
-            isSetupComplete = false;
           }
         }
       }
@@ -305,20 +239,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           variant: "destructive",
         });
       } else {
-        // Call custom email function with branded template
-        const { error: emailError } = await supabase.functions.invoke('send-confirmation-email', {
-          body: {
-            email: (validation.data as SignUpInput).email,
-            userType: 'user',
-            displayName: (validation.data as SignUpInput).displayName,
-            confirmationUrl: redirectUrl
-          }
-        });
-        
-        if (emailError) {
-          console.error('Error sending custom email:', emailError);
-        }
-
         toast({
           title: "Check your email",
           description: "We've sent you a confirmation link to complete your registration.",
@@ -366,20 +286,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           variant: "destructive",
         });
       } else {
-        // Call custom email function with branded artist template
-        const { error: emailError } = await supabase.functions.invoke('send-confirmation-email', {
-          body: {
-            email: (validation.data as SignUpInput).email,
-            userType: 'artist',
-            displayName: (validation.data as SignUpInput).displayName,
-            confirmationUrl: redirectUrl
-          }
-        });
-        
-        if (emailError) {
-          console.error('Error sending custom email:', emailError);
-        }
-
         toast({
           title: "Check your email",
           description: "We've sent you a confirmation link to complete your artist registration.",
@@ -427,20 +333,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           variant: "destructive",
         });
       } else {
-        // Call custom email function with branded designer template
-        const { error: emailError } = await supabase.functions.invoke('send-confirmation-email', {
-          body: {
-            email: (validation.data as SignUpInput).email,
-            userType: 'designer',
-            displayName: (validation.data as SignUpInput).displayName,
-            confirmationUrl: redirectUrl
-          }
-        });
-        
-        if (emailError) {
-          console.error('Error sending custom email:', emailError);
-        }
-
         toast({
           title: "Check your email",
           description: "We've sent you a confirmation link to complete your designer registration.",

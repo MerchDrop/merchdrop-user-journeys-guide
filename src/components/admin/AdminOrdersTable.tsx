@@ -60,6 +60,7 @@ export function AdminOrdersTable() {
 
   const getPaymentStatusBadgeVariant = (status: string) => {
     switch (status.toLowerCase()) {
+      case 'paid':
       case 'completed':
         return 'default' as const;
       case 'pending':

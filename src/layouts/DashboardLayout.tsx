@@ -71,22 +71,25 @@ export default function DashboardLayout() {
     checkArtistStatus();
   }, [user]);
 
+  const isRestrictedPending = isPending && !isArtist && !isAdmin && !isSuperAdmin;
+
   // Redirect non-authenticated users or non-artists (allow admins and super admins too)
   useEffect(() => {
-    console.log('DashboardLayout: user:', user, 'loading:', loading, 'isArtist:', isArtist, 'isAdmin:', isAdmin, 'isSuperAdmin:', isSuperAdmin, 'artistStatus:', artistStatus, 'statusLoading:', statusLoading);
-    
     if (!loading && !statusLoading) {
-      // Allow access if user has active artist role, approved OR pending artist profile
       const canAccess = !!user && (isArtist || isAdmin || isSuperAdmin || artistStatus === 'approved' || artistStatus === 'pending');
-      if (!user) {
-        console.log('DashboardLayout: No user, redirecting to artist-auth');
+      if (!user || !canAccess) {
         navigate('/artist-auth', { replace: true });
-      } else if (!canAccess) {
-        console.log('DashboardLayout: User lacks access, redirecting to artist-auth');
-        navigate('/artist-auth', { replace: true });
+        return;
+      }
+
+      if (isRestrictedPending) {
+        const currentItem = sidebarItemsConfig.find((item) => item.href === location.pathname);
+        if (currentItem && !currentItem.allowPending) {
+          navigate('/dashboard', { replace: true });
+        }
       }
     }
-  }, [user, isArtist, isAdmin, isSuperAdmin, loading, artistStatus, statusLoading, navigate]);
+  }, [user, isArtist, isAdmin, isSuperAdmin, loading, artistStatus, statusLoading, isRestrictedPending, location.pathname, navigate]);
 
   // Show loading spinner while checking authentication
   if (loading || statusLoading) {
@@ -98,12 +101,27 @@ export default function DashboardLayout() {
   }
 
   // Don't render dashboard if user is not authenticated or lacks access
-  if (!user || (!(isArtist || isAdmin || isSuperAdmin || artistStatus === 'pending') && !statusLoading)) {
+  if (!user || !(isArtist || isAdmin || isSuperAdmin || artistStatus === 'approved' || artistStatus === 'pending')) {
     return null;
   }
 
   const renderNavLink = (item: typeof sidebarItemsConfig[0], isMobile = false) => {
     const isActive = location.pathname === item.href;
+    const locked = isRestrictedPending && !item.allowPending;
+
+    if (locked) {
+      return (
+        <span
+          key={item.name}
+          aria-disabled="true"
+          title="Available after artist approval"
+          className="flex items-center px-3 py-2 rounded-lg text-sm font-medium text-muted-foreground/50 cursor-not-allowed"
+        >
+          <item.icon className="mr-3 h-5 w-5" />
+          {item.name}
+        </span>
+      );
+    }
 
     return (
       <NavLink

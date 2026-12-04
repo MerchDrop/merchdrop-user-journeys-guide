@@ -145,24 +145,78 @@ const fetchFeaturedArtists = (limit: number = 6) => fetchPublicArtists(limit);
 
 // Artist mutation functions
 async function approveArtist(artistId: string): Promise<void> {
-  const { error } = await supabase
+  const { data: artist, error } = await supabase
     .from('artist_profiles')
     .update({ 
       status: 'approved', 
       approval_date: new Date().toISOString() 
     })
-    .eq('id', artistId);
+    .eq('id', artistId)
+    .select('user_id, artist_name')
+    .single();
 
   if (error) throw error;
+
+  if (artist?.user_id) {
+    await supabase
+      .from('user_roles')
+      .update({ status: 'active', approved_at: new Date().toISOString() })
+      .eq('user_id', artist.user_id)
+      .eq('role', 'artist');
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('email, display_name')
+      .eq('id', artist.user_id)
+      .maybeSingle();
+
+    if (profile?.email) {
+      await supabase.functions.invoke('send-admin-notification', {
+        body: {
+          type: 'artist_approval',
+          email: profile.email,
+          displayName: artist.artist_name || profile.display_name || 'Artist',
+          status: 'approved',
+        },
+      });
+    }
+  }
 }
 
 async function rejectArtist(artistId: string): Promise<void> {
-  const { error } = await supabase
+  const { data: artist, error } = await supabase
     .from('artist_profiles')
     .update({ status: 'rejected' })
-    .eq('id', artistId);
+    .eq('id', artistId)
+    .select('user_id, artist_name')
+    .single();
 
   if (error) throw error;
+
+  if (artist?.user_id) {
+    await supabase
+      .from('user_roles')
+      .update({ status: 'rejected' })
+      .eq('user_id', artist.user_id)
+      .eq('role', 'artist');
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('email, display_name')
+      .eq('id', artist.user_id)
+      .maybeSingle();
+
+    if (profile?.email) {
+      await supabase.functions.invoke('send-admin-notification', {
+        body: {
+          type: 'artist_approval',
+          email: profile.email,
+          displayName: artist.artist_name || profile.display_name || 'Artist',
+          status: 'rejected',
+        },
+      });
+    }
+  }
 }
 
 // React Query hooks

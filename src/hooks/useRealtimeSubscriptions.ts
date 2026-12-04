@@ -4,12 +4,14 @@ import { supabase } from '@/integrations/supabase/client';
 import { queryKeys } from '@/lib/queryKeys';
 import { RealtimeChannel } from '@supabase/supabase-js';
 
-// Hook to manage real-time subscriptions for React Query
-export function useRealtimeSubscriptions() {
+// Hook to manage real-time subscriptions for React Query (only active when signed in)
+export function useRealtimeSubscriptions(enabled = true) {
   const queryClient = useQueryClient();
   const channelsRef = useRef<RealtimeChannel[]>([]);
 
   useEffect(() => {
+    if (!enabled) return;
+
     // Subscribe to orders changes
     const ordersChannel = supabase
       .channel('orders-changes')
@@ -20,9 +22,7 @@ export function useRealtimeSubscriptions() {
           schema: 'public',
           table: 'orders'
         },
-        (payload) => {
-          console.log('Orders change:', payload);
-          // Invalidate orders queries
+        () => {
           queryClient.invalidateQueries({ queryKey: queryKeys.orders.all });
         }
       )
@@ -38,28 +38,8 @@ export function useRealtimeSubscriptions() {
           schema: 'public',
           table: 'products'
         },
-        (payload) => {
-          console.log('Products change:', payload);
-          // Invalidate products queries
+        () => {
           queryClient.invalidateQueries({ queryKey: queryKeys.products.all });
-        }
-      )
-      .subscribe();
-
-    // Subscribe to user_roles changes
-    const userRolesChannel = supabase
-      .channel('user-roles-changes')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'user_roles'
-        },
-        (payload) => {
-          console.log('User roles change:', payload);
-          // Invalidate users queries
-          queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
         }
       )
       .subscribe();
@@ -74,9 +54,7 @@ export function useRealtimeSubscriptions() {
           schema: 'public',
           table: 'artist_profiles'
         },
-        (payload) => {
-          console.log('Artists change:', payload);
-          // Invalidate artists queries
+        () => {
           queryClient.invalidateQueries({ queryKey: queryKeys.artists.all });
         }
       )
@@ -92,9 +70,7 @@ export function useRealtimeSubscriptions() {
           schema: 'public',
           table: 'designs'
         },
-        (payload) => {
-          console.log('Designs change:', payload);
-          // Invalidate designers queries
+        () => {
           queryClient.invalidateQueries({ queryKey: queryKeys.designers.all });
         }
       )
@@ -104,7 +80,6 @@ export function useRealtimeSubscriptions() {
     channelsRef.current = [
       ordersChannel,
       productsChannel,
-      userRolesChannel,
       artistsChannel,
       designsChannel
     ];
@@ -116,9 +91,9 @@ export function useRealtimeSubscriptions() {
       });
       channelsRef.current = [];
     };
-  }, [queryClient]);
+  }, [queryClient, enabled]);
 
-  return null; // This hook doesn't return anything, it just manages subscriptions
+  return null;
 }
 
 // Hook for specific entity subscriptions

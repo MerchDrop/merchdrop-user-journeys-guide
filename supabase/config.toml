@@ -1,9 +1,16 @@
 project_id = "fnipjjcqlpklyuaduwml"
 
+[functions.process-payment]
+verify_jwt = false
+
 [functions.paystack-webhook]
 verify_jwt = false
 
 [functions.send-confirmation-email]
 verify_jwt = false
+
 [functions.order-reminders]
+verify_jwt = false
+
+[functions.email-worker]
 verify_jwt = false

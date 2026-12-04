@@ -1,6 +1,7 @@
 // Order statuses. Must match supabase/functions/_shared/orders.ts and the orders_status_check constraint.
 
 export const ORDER_STATUS_LABELS: Record<string, string> = {
+  quote_pending: 'Awaiting shipping quote',
   payment_pending: 'Payment pending',
   payment_failed: 'Payment failed',
   payment_received: 'Payment received',
@@ -32,6 +33,8 @@ export const orderStatusLabel = (status?: string | null) =>
 
 export function orderStatusTone(status?: string | null): string {
   switch (status) {
+    case 'quote_pending':
+      return 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300';
     case 'payment_failed':
     case 'cancelled':
       return 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300';

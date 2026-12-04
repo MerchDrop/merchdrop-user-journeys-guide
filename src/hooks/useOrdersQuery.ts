@@ -117,26 +117,6 @@ async function updateOrderStatus(
   }
 }
 
-// Update payment status
-async function updatePaymentStatus(
-  orderId: string,
-  paymentStatus: string,
-  paymentReference?: string
-): Promise<void> {
-  const updateData: any = { payment_status: paymentStatus };
-
-  if (paymentReference) {
-    updateData.payment_reference = paymentReference;
-  }
-
-  const { error } = await supabase
-    .from('orders')
-    .update(updateData)
-    .eq('id', orderId);
-
-  if (error) throw error;
-}
-
 // React Query hooks
 export function useOrdersQuery(filters?: OrderFilters) {
   return useQuery({
@@ -168,47 +148,10 @@ export function useUpdateOrderStatusMutation() {
   });
 }
 
-export function useUpdatePaymentStatusMutation() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: ({ orderId, paymentStatus, paymentReference }: {
-      orderId: string;
-      paymentStatus: string;
-      paymentReference?: string;
-    }) => updatePaymentStatus(orderId, paymentStatus, paymentReference),
-    onMutate: async ({ orderId, paymentStatus, paymentReference }) => {
-      queryClient.setQueriesData(
-        { queryKey: queryKeys.orders.all },
-        (oldData: Order[] | undefined) => {
-          if (!oldData) return oldData;
-          
-          const updateData: any = { id: orderId, payment_status: paymentStatus };
-          if (paymentReference) {
-            updateData.payment_reference = paymentReference;
-          }
-
-          return createOptimisticUpdate(oldData, updateData, 'update');
-        }
-      );
-    },
-    onError: (error) => {
-      handleQueryError(error, 'Failed to update payment status');
-    },
-    onSuccess: () => {
-      handleQuerySuccess('Payment status updated successfully');
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.orders.all });
-    },
-  });
-}
-
 // Legacy hook wrapper for backward compatibility
 export function useOrders() {
   const { data: orders = [], isLoading: loading, error } = useOrdersQuery();
   const updateOrderStatusMutation = useUpdateOrderStatusMutation();
-  const updatePaymentStatusMutation = useUpdatePaymentStatusMutation();
 
   return {
     orders,
@@ -217,7 +160,5 @@ export function useOrders() {
     fetchOrders: () => {}, // No longer needed
     updateOrderStatus: (orderId: string, status: string, trackingNumber?: string, carrierName?: string) =>
       updateOrderStatusMutation.mutateAsync({ orderId, status, trackingNumber, carrierName }),
-    updatePaymentStatus: (orderId: string, paymentStatus: string, paymentReference?: string) =>
-      updatePaymentStatusMutation.mutateAsync({ orderId, paymentStatus, paymentReference }),
   };
 }

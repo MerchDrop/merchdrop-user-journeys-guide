@@ -15,6 +15,7 @@ describe('couponDiscount', () => {
   it('uses the same formula as the server', () => {
     const server = readFileSync(resolve(__dirname, '../../../supabase/functions/process-payment/index.ts'), 'utf8');
     expect(server).toContain('Math.min(subtotal, Math.round((c.type === "percentage" ? subtotal * c.value / 100 : c.value) * 100) / 100)');
+    expect(server).toContain('Math.round((subtotal - discount) * TAX_RATE * 100) / 100');
   });
 });
 

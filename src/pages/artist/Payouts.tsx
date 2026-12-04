@@ -20,7 +20,7 @@ import {
 import { useCurrency } from '@/context/CurrencyContext';
 import { useMyArtistProfile } from '@/hooks/useMyArtistProfile';
 import { usePayoutsQuery, Payout } from '@/hooks/usePayoutsQuery';
-import { useOrdersQuery } from '@/hooks/useOrdersQuery';
+import { countsAsSale, useArtistOrders } from '@/hooks/useArtistOrders';
 import { RequestPayoutDialog } from '@/components/artist/RequestPayoutDialog';
 import { PayoutDetailsDialog } from '@/components/artist/PayoutDetailsDialog';
 import { PaymentMethodDialog } from '@/components/artist/PaymentMethodDialog';
@@ -58,14 +58,13 @@ export default function Payouts() {
 
   const { data: artistProfile } = useMyArtistProfile();
   const { data: payouts = [], isLoading, error } = usePayoutsQuery(artistProfile?.id);
-  const { data: orders = [] } = useOrdersQuery({ artistId: artistProfile?.id });
+  const { data: orders = [] } = useArtistOrders();
 
-  // Available balance = revenue from this artist's paid orders, minus payouts already
-  // requested or completed (so a pending/completed payout isn't counted twice).
+  // Available balance = revenue from this artist's paid (non-cancelled/refunded) orders,
+  // minus payouts already requested or completed.
   const totalRevenue = orders
-    .filter(order => order.payment_status === 'completed' || order.payment_status === 'paid')
-    .flatMap(order => order.order_items || [])
-    .filter(item => item.artist_id === artistProfile?.id)
+    .filter(countsAsSale)
+    .flatMap(order => order.items || [])
     .reduce((sum, item) => sum + Number(item.total_price), 0);
 
   const reservedAmount = payouts

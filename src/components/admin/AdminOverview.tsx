@@ -67,17 +67,23 @@ export default function AdminOverview() {
         .from('artist_profiles')
         .select('id, status, artist_name, total_sales');
 
-      // Fetch top selling products
+      // Fetch top selling products from paid, non-cancelled/non-refunded orders
       const { data: topProducts } = await supabase
         .from('order_items')
         .select(`
           product_id,
           quantity,
+          orders!inner(payment_status, status),
           products(title, main_image_url)
-        `);
+        `)
+        .eq('orders.payment_status', 'paid')
+        .not('orders.status', 'in', '("cancelled","refunded")');
 
       // Calculate stats
-      const totalRevenue = orders?.reduce((sum, order) => sum + (order.total_amount || 0), 0) || 0;
+      const paidOrders = (orders ?? []).filter(
+        (order) => order.payment_status === 'paid' && !['cancelled', 'refunded'].includes(order.status ?? '')
+      );
+      const totalRevenue = paidOrders.reduce((sum, order) => sum + Number(order.total_amount || 0), 0);
       const totalOrders = orders?.length || 0;
       const totalProducts = products?.length || 0;
       const totalArtists = artists?.filter(a => a.status === 'approved').length || 0;

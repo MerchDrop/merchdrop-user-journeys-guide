@@ -53,6 +53,7 @@ const UNPAID = new Set(['payment_pending', 'payment_failed']);
 const REVIEWABLE = new Set(['delivered', 'completed']);
 
 const OFF_PATH: Record<string, string> = {
+  quote_pending: "We're calculating your custom shipping fee and will email you as soon as payment is ready.",
   payment_pending: "This order hasn't been paid yet.",
   payment_failed: "Your payment didn't go through, so this order wasn't placed.",
   cancelled: 'This order was cancelled.',
@@ -103,7 +104,7 @@ export default function OrderTracking() {
         { action: 'resume', orderId, token });
       const confirm = async (reference: string) => {
         try {
-          await callPayments({ action: 'verify', reference });
+          await callPayments({ action: 'verify', reference, viewToken: token });
         } catch {
           toast({ title: "We're confirming your payment", description: "You'll get an email as soon as it's confirmed." });
         }

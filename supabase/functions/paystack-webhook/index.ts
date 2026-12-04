@@ -1,7 +1,14 @@
 // Paystack webhook: the source of truth for payment outcomes, so closing the tab after paying
 // can't lose an order. Server-to-server only; no CORS.
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
-import { adminClient, markOrderPaid, sendStatusEmail, setStatus } from "../_shared/orders.ts";
+import { adminClient } from "../_shared/auth.ts";
+import {
+  findOrderByReference,
+  markOrderPaid,
+  restoreOrderResources,
+  sendStatusEmail,
+  setStatus,
+} from "../_shared/orders.ts";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
@@ -41,27 +48,43 @@ serve(async (req) => {
 
     switch (event.event) {
       case "charge.success": {
-        // A null result means unknown reference or underpayment (flagged for admin); nothing to retry.
         await markOrderPaid(sb, event.data.reference, Number(event.data.amount));
         break;
       }
 
       case "charge.failed": {
-        const { data: order } = await sb.from("orders").select("*")
-          .eq("payment_reference", event.data.reference).maybeSingle();
-        if (order?.status === "payment_pending") {
-          const updated = await setStatus(sb, order, "payment_failed", { patch: { payment_status: "failed" } });
-          if (updated) await sendStatusEmail(sb, updated);
+        const reference = String(event.data?.reference ?? "");
+        const found = await findOrderByReference(sb, reference);
+        if (reference) {
+          await sb
+            .from("payment_attempts")
+            .update({ status: "failed", completed_at: new Date().toISOString() })
+            .eq("reference", reference);
+        }
+        if (found?.order?.status === "payment_pending") {
+          const updated = await setStatus(sb, found.order, "payment_failed", { patch: { payment_status: "failed" } });
+          if (updated) {
+            await sendStatusEmail(sb, updated, {
+              dedupeKey: `order:${updated.id}:failed:${reference}`,
+            });
+          }
         }
         break;
       }
 
       case "refund.processed": {
-        const reference = event.data.transaction_reference ?? event.data.transaction?.reference ?? event.data.reference;
-        const { data: order } = await sb.from("orders").select("*").eq("payment_reference", reference).maybeSingle();
-        if (order && order.status !== "refunded") {
-          const updated = await setStatus(sb, order, "refunded", { patch: { payment_status: "refunded" } });
-          if (updated) await sendStatusEmail(sb, updated, { refundedAmount: Number(event.data.amount) / 100 || undefined });
+        const reference = String(
+          event.data.transaction_reference ?? event.data.transaction?.reference ?? event.data.reference ?? "",
+        );
+        const found = await findOrderByReference(sb, reference);
+        if (found?.order && found.order.status !== "refunded") {
+          const updated = await setStatus(sb, found.order, "refunded", { patch: { payment_status: "refunded" } });
+          if (updated) {
+            await restoreOrderResources(sb, updated.id);
+            await sendStatusEmail(sb, updated, {
+              refundedAmount: Number(event.data.amount) / 100 || undefined,
+            });
+          }
         }
         break;
       }
@@ -69,7 +92,6 @@ serve(async (req) => {
 
     return reply({ received: true });
   } catch (error) {
-    // 500 makes Paystack retry; every handler above is safe to run twice.
     console.error("Webhook processing error:", error);
     return reply({ error: "Processing failed" }, 500);
   }

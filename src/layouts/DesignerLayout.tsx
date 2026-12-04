@@ -51,15 +51,34 @@ const DesignerLayout = () => {
     checkDesignerStatus();
   }, [user]);
 
-  // Allow access if user has active designer role, active OR pending designer profile
   const canAccess = isDesigner || isAdmin || isSuperAdmin || designerStatus === 'active' || designerStatus === 'pending';
+  const isRestrictedPending = isPending && !isDesigner && !isAdmin && !isSuperAdmin;
+
+  const sidebarItems = [
+    { name: 'Dashboard', href: '/designer/dashboard', icon: LayoutDashboard, allowPending: true },
+    { name: 'Upload Design', href: '/designer/upload', icon: Upload, allowPending: false },
+    { name: 'My Designs', href: '/designer/designs', icon: FolderOpen, allowPending: false },
+    { name: 'All Artists', href: '/designer/artists', icon: Users, allowPending: false },
+    { name: 'Analytics', href: '/designer/analytics', icon: TrendingUp, allowPending: false },
+    { name: 'Payouts', href: '/designer/payouts', icon: CreditCard, allowPending: false },
+    { name: 'Profile', href: '/designer/profile', icon: User, allowPending: true },
+    { name: 'Settings', href: '/designer/settings', icon: Settings, allowPending: true },
+  ];
 
   useEffect(() => {
-    if (!loading && !statusLoading && (!user || !canAccess)) {
-      console.log('DesignerLayout: Access denied. User:', user?.email, 'isDesigner:', isDesigner, 'isAdmin:', isAdmin, 'isSuperAdmin:', isSuperAdmin, 'designerStatus:', designerStatus);
-      navigate('/designer-auth');
+    if (!loading && !statusLoading) {
+      if (!user || !canAccess) {
+        navigate('/designer-auth', { replace: true });
+        return;
+      }
+      if (isRestrictedPending) {
+        const current = sidebarItems.find((i) => i.href === location.pathname);
+        if (current && !current.allowPending) {
+          navigate('/designer/dashboard', { replace: true });
+        }
+      }
     }
-  }, [user, loading, statusLoading, canAccess, navigate, isDesigner, isAdmin, isSuperAdmin, designerStatus]);
+  }, [user, loading, statusLoading, canAccess, isRestrictedPending, location.pathname, navigate]);
 
   if (loading || statusLoading) {
     return (
@@ -73,17 +92,6 @@ const DesignerLayout = () => {
     return null;
   }
 
-  const sidebarItems = [
-    { name: 'Dashboard', href: '/designer/dashboard', icon: LayoutDashboard, allowPending: true },
-    { name: 'Upload Design', href: '/designer/upload', icon: Upload, allowPending: false },
-    { name: 'My Designs', href: '/designer/designs', icon: FolderOpen, allowPending: false },
-    { name: 'All Artists', href: '/designer/artists', icon: Users, allowPending: false },
-    { name: 'Analytics', href: '/designer/analytics', icon: TrendingUp, allowPending: false },
-    { name: 'Payouts', href: '/designer/payouts', icon: CreditCard, allowPending: false },
-    { name: 'Profile', href: '/designer/profile', icon: User, allowPending: true },
-    { name: 'Settings', href: '/designer/settings', icon: Settings, allowPending: true },
-  ];
-
   const handleSignOut = async () => {
     await signOut();
     navigate('/designer-auth');
@@ -93,7 +101,7 @@ const DesignerLayout = () => {
     <div className="flex flex-col h-full">
       <div className="p-6 border-b">
         <h2 className="text-xl font-bold text-primary">Designer Portal</h2>
-        <p className="text-sm text-muted-foreground">MergeDrop</p>
+        <p className="text-sm text-muted-foreground">MerchDrop</p>
         <Link 
           to="/" 
           className="text-xs text-muted-foreground hover:text-foreground transition-colors mt-2 inline-block"
@@ -105,6 +113,20 @@ const DesignerLayout = () => {
       <nav className="flex-1 p-4 space-y-1">
         {sidebarItems.map((item) => {
           const isActive = location.pathname === item.href;
+          const locked = isRestrictedPending && !item.allowPending;
+          if (locked) {
+            return (
+              <span
+                key={item.name}
+                aria-disabled="true"
+                title="Available after designer approval"
+                className="flex items-center px-3 py-2 rounded-md text-sm font-medium text-muted-foreground/50 cursor-not-allowed"
+              >
+                <item.icon className="h-4 w-4 mr-3" />
+                {item.name}
+              </span>
+            );
+          }
           return (
             <Link
               key={item.name}
@@ -117,11 +139,6 @@ const DesignerLayout = () => {
             >
               <item.icon className="h-4 w-4 mr-3" />
               {item.name}
-              {item.name === 'My Designs' && (
-                <Badge variant="secondary" className="ml-auto">
-                  3
-                </Badge>
-              )}
             </Link>
           );
         })}
