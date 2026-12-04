@@ -47,7 +47,7 @@ interface Order {
   quantity: number;
   total_amount: number;
   status: string;
-  payment_status: string;
+  payment_status: string | null;
   created_at: string;
   shipped_at: string | null;
   delivered_at: string | null;
@@ -65,6 +65,7 @@ export function OrderDetailsDialog({ order, open, onOpenChange, onStatusUpdate }
   const { toast } = useToast();
 
   if (!order) return null;
+  const paymentStatus = order.payment_status || 'pending';
 
   const formatDate = (dateString: string | null) => {
     if (!dateString) return 'Not available';
@@ -289,8 +290,8 @@ export function OrderDetailsDialog({ order, open, onOpenChange, onStatusUpdate }
               <div className="flex items-center justify-between">
                 <div>
                   <div className="flex items-center gap-2 mb-2">
-                    <Badge variant={getPaymentStatusVariant(order.payment_status)}>
-                      {order.payment_status.charAt(0).toUpperCase() + order.payment_status.slice(1)}
+                    <Badge variant={getPaymentStatusVariant(paymentStatus)}>
+                      {paymentStatus.charAt(0).toUpperCase() + paymentStatus.slice(1)}
                     </Badge>
                   </div>
                   <p className="text-sm text-muted-foreground">Total Amount</p>

@@ -54,7 +54,7 @@ export default function AdminOverview() {
       // Fetch total revenue and orders
       const { data: orders } = await supabase
         .from('orders')
-        .select('total_amount, status, created_at, order_number, profiles(display_name)')
+        .select('id, total_amount, status, payment_status, created_at, shipped_at, delivered_at, order_number, profiles(display_name, email), order_items(quantity, products(title))')
         .order('created_at', { ascending: false });
 
       // Fetch total products
